@@ -1,0 +1,15 @@
+/bin/
+/.venv/
+scripts/check_all.sh
+/dist/
+/traces/
+zipftrace.json
+zipftrace.meta.json
+python/build/
+python/LICENSE
+python/src/*.egg-info/
+python/src/zipftrace/bin/
+__pycache__/
+*.pyc
+.pytest_cache/
+PUBLISHING.md
