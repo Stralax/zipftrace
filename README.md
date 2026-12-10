@@ -24,23 +24,17 @@ trace.json: 10000 requests, read 94.8%, write 5.2%, top key 18.02%, sha256 678bb
 If you do not need the same requests in every run, and a new random sequence each
 time is fine, a live generator such as YCSB may suit you better: it draws requests
 while the test runs, so every run sees a different sequence (see
-[How this differs from YCSB](#how-this-differs-from-ycsb)).
+[How this differs from YCSB](docs/DESIGN.md#how-this-differs-from-ycsb)).
 
 ### Features
 
-- **Keys** follow a Zipf distribution: the probability of the key with popularity
-  rank *k* is proportional to `1 / k^s`. `s = 0` is uniform, a larger `s` means
-  a few very hot keys.
-- **Operations** are any list of names with weights, e.g. `read=95,write=5`.
-- **Hot keys are scattered** across the key range with a seeded random permutation
-  (switch off with `-permute=false`).
-- **Deterministic**: the same parameters always give a byte-identical file.
-- **Provenance**: a `.meta.json` next to the trace stores all parameters, the
-  SHA-256 of the trace and the observed statistics.
-- **int64 keys**, exact for any `s >= 0`, streaming output (memory does not depend
-  on the trace length).
-- Comes as a **command-line tool**, a **Python package** (`pip install zipftrace`)
-  and plain JSON/CSV files that any tool (k6, wrk, ...) can read.
+- **Exact Zipf keys** for any skew `s >= 0`, with hot keys scattered across the key range.
+- **Any operations** with weights, e.g. `read=95,write=5`.
+- **Deterministic**: the same parameters give a byte-identical file; a `.meta.json`
+  records the parameters, the SHA-256 and the observed statistics.
+- **Scales**: `int64` keys, streaming output, memory independent of the trace length.
+- **Command-line tool, Python package and Go library**; the output is plain JSON/CSV
+  that any tool can read.
 
 ## Contents
 
@@ -50,12 +44,8 @@ while the test runs, so every run sees a different sequence (see
 - [Output files](#output-files): formats, metadata
 - [Examples](#examples)
 - [Using a trace](#using-a-trace): k6, Python, other tools
-- [Design notes](#design-notes): stride, permutation, SHA-256, Zipf generators, YCSB, why Go
-- [Limits](#limits) and [reproducibility](#reproducibility)
-- [Development](#development)
-
-How the tool works in theory (Zipf distribution, sampling, permutation,
-determinism, encoding) is explained in [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
+- [Limits](#limits)
+- [Learn more](#learn-more): theory, design decisions, contributing
 
 ## Getting started
 
@@ -89,21 +79,7 @@ generator from it instead of running the command:
 go get github.com/Stralax/zipftrace
 ```
 
-```go
-import "github.com/Stralax/zipftrace"
-
-p := zipftrace.DefaultParams()
-p.Keys = 100000
-p.Length = 5000000
-p.Ops, _ = zipftrace.ParseOps("read=95,write=5")
-
-f, _ := os.Create("trace.json")
-defer f.Close()
-meta, err := zipftrace.Run(p, f) // meta holds the SHA-256 and observed statistics
-```
-
-`Run` writes only the trace; the `.meta.json` file is written by the command, so
-save `meta` yourself if you need it. API reference:
+API reference and a complete example:
 [pkg.go.dev/github.com/Stralax/zipftrace](https://pkg.go.dev/github.com/Stralax/zipftrace).
 
 ### 2. Generate your first trace
@@ -196,7 +172,7 @@ range that overflows, ...) stops the program with a clear error and writes nothi
 One `name=weight` per line. Empty lines are ignored and `#` starts a comment.
 
 ```text
-# examples/04-ops-from-file/ops.txt
+# ops.txt
 get    = 80
 put    = 15
 delete = 5   # comments after a value are fine
@@ -246,7 +222,7 @@ For `-out results/x/trace.json` two files are written:
 `-format` selects the format of the **output** file.
 
 **`codes`** (default) - a JSON array of integers, one per request. Smallest and
-fastest to load; this is what the Python API reads. Each integer
+fastest to load, and what `zipftrace.generate()` uses. Each integer
 packs the key and the operation index:
 
 ```text
@@ -256,10 +232,12 @@ opIndex   = code % stride
 ```
 
 ```json
-[629,936,172,629, ...]
+[1258,1872,344,930, ...]
 ```
 
-`stride` is stored in the metadata as `effective_stride`. See [Why a stride?](#why-a-stride).
+With `stride` 2, `1258` is key `1258 / 2 = 629` and operation `1258 % 2 = 0` (the first one, e.g. `read`).
+
+`stride` is stored in the metadata as `effective_stride`. See [Why a stride?](docs/DESIGN.md#why-a-stride).
 
 **`json`** - an array of objects; larger but readable:
 
@@ -279,12 +257,14 @@ key,op
 
 ### Metadata file
 
+The metadata of [`results/02-read-heavy`](results/02-read-heavy) (SHA-256 shortened):
+
 ```json
 {
   "tool": "zipftrace",
-  "tool_version": "0.1.0",
+  "tool_version": "0.1.1",
   "generator_version": 1,
-  "go_version": "go1.22.2",
+  "go_version": "go1.27.4",
   "params": { "keys": 1000, "first_key": 1, "length": 10000, "zipf_s": 1.1, "seed": 42,
               "ops": [{"name": "read", "weight": 95}, {"name": "write", "weight": 5}],
               "permute": true, "format": "codes", "stride": 0 },
@@ -303,11 +283,11 @@ key,op
 
 | Field | Meaning |
 |---|---|
-| `generator_version` | version of the drawing procedure (see [Reproducibility](#reproducibility)) |
+| `generator_version` | version of the drawing procedure (see [Reproducibility](docs/DESIGN.md#reproducibility)) |
 | `go_version` | Go toolchain that produced the trace |
 | `params` | everything that determines the trace; usable as a `-config` file |
 | `effective_stride` | the stride actually used (`codes` format only) |
-| `sha256` | [SHA-256](#why-sha-256) of the trace file |
+| `sha256` | [SHA-256](docs/DESIGN.md#why-sha-256) of the trace file |
 | `ops[]` | per operation: normalised weight, observed share and count |
 | `distinct_keys` | how many different keys occur in the trace |
 | `top1_key_share`, `top10_keys_share`, `top1000_keys_share` | share of all requests that go to the 1, 10 and 1000 hottest keys |
@@ -346,7 +326,7 @@ import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
 
 const STRIDE = 3;                            // from .meta.json -> effective_stride
-const OPS = ['get', 'scan', 'update'];   // same order as in -ops
+const OPS = ['get', 'scan', 'update'];       // from .meta.json -> ops[].name, same order
 
 const trace = new SharedArray('trace', () => JSON.parse(open('./traces/trace.json')));
 
@@ -387,179 +367,36 @@ zipftrace.generate(keys=1000, length=10_000, out="traces/t.json")
 trace = zipftrace.load("traces/t.json")
 ```
 
-`generate()` takes the same options as the command line (`keys, length, s, seed, ops, permute,
-first_key, stride, out`). `ops` may be a dict (insertion order is the op index), a list of
+`generate()` takes the generator options of the command line (`keys, length, s, seed, ops, permute,
+first_key, stride, out`) and always writes the `codes` format. `ops` may be a dict (insertion order is the op index), a list of
 `(name, weight)` pairs or a string `"read=95,write=5"`. Errors raise `zipftrace.zipftraceError`.
 `load()` reads all three output formats. The `zipftrace` command is installed together with the package.
 
 The package bundles the Go executable, so the trace is **byte-identical** to what the command line writes.
-See [`PUBLISHING.md`](PUBLISHING.md) for how the wheels are built and published.
 
 ### Other tools
 
 `csv` and `json` are easy to feed to wrk (Lua), vegeta, locust, JMeter or your own
 client. Read the file once at start-up, and index it with a global counter.
 
-## Design notes
-
-### What `-permute=false` does
-
-A Zipf distribution first decides **how popular each rank is** (rank 1 is the
-hottest, rank 2 the next, ...). The generator then has to turn ranks into key IDs:
-
-- `-permute=true` (default): a seeded random permutation maps ranks to keys, so the
-  hot keys are spread over the whole key range (key 4,211 might be the hottest,
-  key 87 the second hottest).
-- `-permute=false`: rank *r* is simply key `first-key + r - 1`. **Key 1 is the
-  hottest, key 2 the second hottest**, and so on; the hot keys are neighbours.
-
-Neighbouring hot keys are usually unrealistic and distort results whenever
-adjacent IDs share something: a database page or cache line, a shard under range
-partitioning, a parent entity with shared children. Keep the default unless you
-*want* that effect (for example to test a range-partitioned hot shard) or want to save
-8 bytes of memory per key. See [`results/06-no-permute`](results/06-no-permute).
-
-### Why a stride?
-
-The `codes` format stores one integer per request: `code = key * stride + opIndex`.
-That is about 6-8 bytes per request instead of 25+ bytes for a JSON object, which
-matters when a k6 test keeps the whole trace in memory (`SharedArray`). To get both
-numbers back, the stride must be at least the number of operations; by default it
-equals the number of operations, so `stride` is `3` for three operations.
-Set `-stride` explicitly only if you want a fixed constant, for example `-stride 10`
-to leave room for operations you may add later without changing the decoding.
-The value in use is always in the metadata (`effective_stride`) and the Python API
-reads it from there.
-
-### Why SHA-256?
-
-SHA-256 is a cryptographic hash function: it turns a file of any size into a
-fixed 64-hex-character fingerprint. Change one byte of the trace and the
-fingerprint changes completely. Storing it in the metadata lets you
-
-- **prove** that every configuration you measured replayed the *same* trace (put the hash next to your results);
-- **detect** a corrupted, truncated or accidentally edited trace (`zipftrace.load` checks it);
-- **cite** a trace unambiguously in a paper or thesis, and
-- **notice** if a different Go version or a changed generator produces a different file.
-
-It is a fingerprint, not encryption, and nothing is secret. A simpler checksum
-(CRC32) would catch accidents; SHA-256 is used because it is the standard,
-collision-resistant choice and available everywhere (`sha256sum`, Python
-`hashlib`, k6 `crypto`, PowerShell `Get-FileHash`).
-
-### How the generator works
-
-1. A `math/rand` generator is created from the seed.
-2. If `-permute` is on, a Fisher-Yates shuffle (using only `rng.Intn`) builds the rank -> key mapping.
-3. A cumulative table of `1/k^s` is computed once; each draw inverts it by binary search (`O(log keys)`).
-4. Every request draws **two** random numbers in this fixed order: the key's rank, then the operation (by cumulative weights).
-5. The request is streamed to the output and into the SHA-256; statistics are updated on the fly.
-
-### How this differs from other Zipf generators
-
-| Generator | Range of `s` | Key range | Exact? | Memory |
-|---|---|---|---|---|
-| Go `math/rand.Zipf` | `s > 1` only | `0 ... imax` | yes (rejection inversion) | O(1) |
-| NumPy `Generator.zipf` | `a > 1` only | `1 ... infinity` (you must truncate) | yes, on the infinite range | O(1) |
-| YCSB `ZipfianGenerator` (Gray et al. 1994) | `0 < theta < 1`; `theta = 1` is not possible in the formula | `min ... max` | approximation of Zipf | O(1) after computing the normalisation constant |
-| **zipftrace** | any `s >= 0` | `first-key ... first-key+keys-1` | exact finite Zipf | O(keys) |
-
-The common YCSB default `0.99` cannot be produced with Go's or NumPy's built-in
-Zipf (they require an exponent above 1), which is why this tool inverts an explicit
-table: it is exact for every `s >= 0` and for a bounded number of keys, at the cost
-of memory proportional to the number of keys (about 24 bytes per key).
-
-### How this differs from YCSB
-
-[YCSB](https://github.com/brianfrankcooper/YCSB) (Yahoo! Cloud Serving Benchmark) is a
-benchmarking *framework* with database client bindings and the standard workloads A-F.
-zipftrace is a *trace generator*: it produces a file and does not talk to any system.
-
-| | YCSB | zipftrace |
-|---|---|---|
-| What it is | A benchmark that runs against a database through client bindings | A generator of request files that any load tool can replay |
-| Requests | Drawn live by each client thread | Generated once into a file and replayed |
-| Reproducibility | Same workload definition, but a different request sequence on every run | Same file = same requests, with a SHA-256 to prove it |
-| Key popularity | `zipfian` (a scrambled Zipfian, see below), `latest`, `uniform`, `hotspot`, ... | exact Zipf over your key range, hot keys scattered by default |
-| Operations | Fixed set: read, update, insert, scan, read-modify-write | Any names and weights; you decide what they mean |
-| Target | Database operations | Anything: HTTP APIs, caches, ... (e.g. via k6) |
-| Comparable with published numbers | Yes, it is the de facto standard | No |
-
-Notes on YCSB's Zipfian workloads: they use a *scrambled* Zipfian generator that draws from a Zipfian over 10^10 items, hashes the
-result with 64-bit FNV and takes it modulo the number of keys. Hash collisions merge
-the popularity of different items, so the real key frequencies are only approximately
-Zipf over your key range. Check the YCSB source if the exact behaviour matters for your work.
-
-### Why Go?
-
-Go is a good fit here: it compiles to one static executable per platform (easy to
-ship and to bundle in Python wheels), cross-compiles from any machine, is fast enough
-to write tens of millions of requests in a few seconds, has testing built in, and
-the sequence of `rand.NewSource(seed)` is one Go keeps stable. A Python/NumPy
-version would be shorter but needs an interpreter, is slower for very large traces,
-and NumPy's `Generator` does not promise the same random stream across releases.
-Rust would be faster but is more work for no visible gain here, since the generator is
-not the bottleneck of a load test.
-
 ## Limits
 
-- **Memory** depends on the number of keys, not on the trace length: about 24 bytes per
-  key (cumulative table, permutation, counters). 10 million keys is roughly 240 MB.
+- **Memory** depends on the number of keys, not on the trace length: up to about 32 bytes
+  per key, so 10 million keys need roughly 320 MB (see [Memory use](docs/DESIGN.md#memory-use)).
 - **At most 10^9 keys** (`-keys`).
 - **2^53 - 1 limit:** k6 and other JavaScript consumers store numbers as `float64`.
   `codes` and `json` therefore refuse values above `2^53 - 1` (for `codes`: `key*stride + op`)
   instead of silently producing wrong keys. For larger keys use `-format csv`.
 - Keys are `int64`: `first-key + keys - 1` must fit in `int64`.
 
-## Reproducibility
+## Learn more
 
-A trace is determined by the **parameters**, the **generator version** and the **Go
-toolchain's `math/rand` and `math.Pow`**. The generator only uses `rand.NewSource`
-(whose sequence Go keeps stable), basic floating-point arithmetic and `math.Pow`,
-so output is expected to be identical on all platforms. It has been verified on one platform
-only, so compare the SHA-256 in the metadata if you generate a trace on different machines. The
-metadata also records the Go version for this reason.
-
-If you change the drawing procedure (the order of draws, how the operation is chosen,
-the permutation), the same parameters give a different trace and old results are no
-longer directly comparable. Bump `GeneratorVersion` in `zipftrace.go` and regenerate
-`results/` with `sh scripts/run_examples.sh`. A test regenerates every committed example from its
-metadata and fails if the SHA-256 changes.
-
-## Development
-
-```bash
-go vet ./...                  # static analysis: finds suspicious code without running it
-go test ./...                 # runs the unit tests (functions named TestXxx in *_test.go)
-go test -v -run Zipf ./...    # run only tests whose name matches, verbosely
-go test -cover ./...          # also report test coverage
-gofmt -l .                    # list files that are not formatted
-
-# Python
-go build -o python/src/zipftrace/bin/zipftrace ./cmd/zipftrace   # (zipftrace.exe on Windows)
-pip install -e python[numpy] pytest
-pytest python/tests
-```
-
-The Go tests cover determinism, the SHA-256 of the output, operation shares and
-normalisation, the analytic share of the hottest key, `s = 0` and `s > 1`, key
-scattering, `-permute=false`, strides, all three formats, `int64` keys, input
-validation, ops/config files, flag precedence, and reproduction of the committed
-examples. The Python tests cover the API, the command line, loading all formats,
-tamper detection, and operation without numpy.
-
-Repository layout:
-
-```
-zipftrace.go, *_test.go    the generator (Go library package zipftrace)
-cmd/zipftrace/             the command-line tool
-python/                    Python package (API + bundled executable)
-scripts/                   build_wheels.py, run_examples.sh
-examples/                  inputs: one folder per use case
-results/                   outputs: the trace and metadata for every example
-docs/                      documentation: how the tool works (HOW_IT_WORKS.md)
-PUBLISHING.md              building wheels and releasing to PyPI / GitHub
-```
+- [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md): the theory: Zipf distribution, sampling,
+  permutation, determinism, encoding.
+- [`docs/DESIGN.md`](docs/DESIGN.md): design decisions: what `-permute=false` does, why a
+  stride, why SHA-256, how zipftrace differs from other Zipf generators and from YCSB,
+  why Go, and reproducibility.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): building, testing and the repository layout.
 
 ## License
 
