@@ -1,0 +1,59 @@
+{
+  "tool": "zipftrace",
+  "tool_version": "0.1.0",
+  "generator_version": 1,
+  "go_version": "go1.27.4",
+  "params": {
+    "keys": 10000,
+    "first_key": 1,
+    "length": 1000000,
+    "zipf_s": 0.99,
+    "seed": 42,
+    "ops": [
+      {
+        "name": "get",
+        "weight": 0.665
+      },
+      {
+        "name": "children",
+        "weight": 0.285
+      },
+      {
+        "name": "update",
+        "weight": 0.05
+      }
+    ],
+    "permute": true,
+    "format": "codes",
+    "stride": 0
+  },
+  "effective_stride": 3,
+  "sha256": "7a663360fd3f555556b1fd857d873e25dea68e1c05846a6594b01a0410657ec5",
+  "ops": [
+    {
+      "name": "get",
+      "index": 0,
+      "normalised_weight": 0.665,
+      "observed_share": 0.664803,
+      "observed_count": 664803
+    },
+    {
+      "name": "children",
+      "index": 1,
+      "normalised_weight": 0.285,
+      "observed_share": 0.285474,
+      "observed_count": 285474
+    },
+    {
+      "name": "update",
+      "index": 2,
+      "normalised_weight": 0.05,
+      "observed_share": 0.049723,
+      "observed_count": 49723
+    }
+  ],
+  "distinct_keys": 10000,
+  "top1_key_share": 0.097683,
+  "top10_keys_share": 0.288786,
+  "top1000_keys_share": 0.756168
+}
