@@ -1,0 +1,4 @@
+# operation = weight (weights are normalised)
+get = 70
+children = 20
+update = 10

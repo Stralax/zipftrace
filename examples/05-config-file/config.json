@@ -1,0 +1,8 @@
+{
+  "keys": 1000,
+  "length": 10000,
+  "zipf_s": 1.2,
+  "seed": 7,
+  "ops": [{"name": "read", "weight": 90}, {"name": "write", "weight": 10}],
+  "format": "json"
+}
