@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zipftrace"
+version = "0.1.0"  # keep in sync with Version in ../main.go
+description = "Deterministic Zipf request traces for load tests (k6, wrk, ...): CLI and Python API"
+readme = "README.md"
+requires-python = ">=3.8"
+license = "MIT"
+license-files = ["LICENSE"]
+
+authors = [
+    { name = "Strahinja Đorđević", email = "strahinjadjordjevic2003@gmail.com" },
+]
+
+keywords = ["zipf", "load-testing", "benchmark", "workload", "k6", "trace", "cache"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Go",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Benchmark",
+]
+
+[project.urls]
+Homepage = "https://github.com/Stralax/zipftrace"
+Documentation = "https://github.com/Stralax/zipftrace#readme"
+Repository = "https://github.com/Stralax/zipftrace"
+Issues = "https://github.com/Stralax/zipftrace/issues"
+Changelog = "https://github.com/Stralax/zipftrace/releases"
+
+[project.optional-dependencies]
+numpy = ["numpy"]
+dev = ["pytest", "numpy"]
+
+[project.scripts]
+zipftrace = "zipftrace.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+zipftrace = ["bin/*"]
