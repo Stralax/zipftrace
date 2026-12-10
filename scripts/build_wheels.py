@@ -36,7 +36,7 @@ TARGETS = [
 
 
 def read_versions():
-    go = re.search(r'Version\s*=\s*"([^"]+)"', (ROOT / "main.go").read_text()).group(1)
+    go = re.search(r'Version\s*=\s*"([^"]+)"', (ROOT / "zipftrace.go").read_text()).group(1)
     py = re.search(r'^version\s*=\s*"([^"]+)"', (PKG / "pyproject.toml").read_text(), re.M).group(1)
     return go, py
 
@@ -60,7 +60,7 @@ def main():
 
     go_v, py_v = read_versions()
     if go_v != py_v:
-        sys.exit(f"Version mismatch: main.go has {go_v}, python/pyproject.toml has {py_v}")
+        sys.exit(f"Version mismatch: zipftrace.go has {go_v}, python/pyproject.toml has {py_v}")
 
     shutil.copy(ROOT / "LICENSE", PKG / "LICENSE")  # included in the wheels (git-ignored copy)
     outdir = Path(args.outdir).resolve()
@@ -76,7 +76,7 @@ def main():
             old.unlink()
         env = dict(os.environ, CGO_ENABLED="0", GOOS=goos, GOARCH=goarch)
         subprocess.run(
-            ["go", "build", "-trimpath", "-ldflags", "-s -w", "-o", str(exe), "."],
+            ["go", "build", "-trimpath", "-ldflags", "-s -w", "-o", str(exe), "./cmd/zipftrace"],
             cwd=ROOT, env=env, check=True,
         )
         exe.chmod(0o755)

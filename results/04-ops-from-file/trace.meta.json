@@ -1,6 +1,6 @@
 {
   "tool": "zipftrace",
-  "tool_version": "0.1.0",
+  "tool_version": "0.1.1",
   "generator_version": 1,
   "go_version": "go1.27.4",
   "params": {
@@ -15,7 +15,7 @@
         "weight": 70
       },
       {
-        "name": "children",
+        "name": "scan",
         "weight": 20
       },
       {
@@ -27,7 +27,7 @@
     "format": "csv",
     "stride": 0
   },
-  "sha256": "f73b8732c84b31a0629dd12d10244494cfdf8c9badf4ced9bc3408a6f2f89f0b",
+  "sha256": "bc91d83b71d67aaea84877f4a15b851968983b56d635d4ab58cb0fdb1e1fefa9",
   "ops": [
     {
       "name": "get",
@@ -37,7 +37,7 @@
       "observed_count": 6967
     },
     {
-      "name": "children",
+      "name": "scan",
       "index": 1,
       "normalised_weight": 0.2,
       "observed_share": 0.197,

@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p bin
-go build -o bin/zipftrace .
+go build -o bin/zipftrace ./cmd/zipftrace
 PATH="$PWD/bin:$PATH"
 export PATH
 for d in examples/*/; do

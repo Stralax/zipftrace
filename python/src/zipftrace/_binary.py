@@ -14,6 +14,6 @@ def binary_path() -> str:
     if not os.path.isfile(path):
         raise FileNotFoundError(
             f"zipftrace executable not found at {path}; build it with "
-            "`go build -o python/src/zipftrace/bin/zipftrace .` or set zipftrace_BIN"
+            "`go build -o python/src/zipftrace/bin/zipftrace ./cmd/zipftrace` or set zipftrace_BIN"
         )
     return path

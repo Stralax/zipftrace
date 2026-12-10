@@ -1,31 +1,34 @@
-// Command zipftrace writes a deterministic request trace for load tests
+// Package zipftrace generates deterministic request traces for load tests
 // (k6, wrk, custom tools, ...).
 //
 // A trace is a sequence of (key, operation) pairs. Keys follow a Zipf
 // distribution (P(rank k) proportional to 1/k^s) over a configurable key
 // range; operations are drawn from a user-defined list with weights.
 // Ranks are mapped to key IDs through a seeded random permutation, so the
-// hot keys are not neighbours (disable with -permute=false).
+// hot keys are not neighbours (disable with Params.Permute = false).
 //
-// The same parameters always produce a byte-identical trace. A .meta.json
-// file next to the trace records the parameters, the SHA-256 of the trace and
-// the observed statistics.
-package main
+// The same parameters always produce a byte-identical trace. Run returns a
+// Meta value with the parameters, the SHA-256 of the trace and the observed
+// statistics.
+//
+// Basic use:
+//
+//	p := zipftrace.DefaultParams()
+//	p.Length = 100000
+//	meta, err := zipftrace.Run(p, w)
+//
+// The command-line tool lives in cmd/zipftrace.
+package zipftrace
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"math"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -33,8 +36,8 @@ import (
 )
 
 const (
-	// Version is the version of this tool (keep in sync with python/pyproject.toml).
-	Version = "0.1.0"
+	// Version is the version of this module (keep in sync with python/pyproject.toml).
+	Version = "0.1.1"
 
 	// GeneratorVersion identifies the drawing procedure. It must be bumped
 	// whenever the procedure changes, because a change produces different
@@ -42,7 +45,7 @@ const (
 	GeneratorVersion = 1
 
 	// DefaultOps is the default operation mix.
-	DefaultOps = "get=0.665,children=0.285,update=0.05"
+	DefaultOps = "get=0.665,scan=0.285,update=0.05"
 
 	// maxKeys bounds memory: the generator keeps roughly 24 bytes per key.
 	maxKeys = 1_000_000_000
@@ -95,8 +98,10 @@ type Meta struct {
 	Top1000Share     float64  `json:"top1000_keys_share"`
 }
 
-// defaults returns the default parameters.
-func defaults() Params {
+// DefaultParams returns the default parameters: 10,000 keys starting at 1,
+// 1,000,000 requests, s = 0.99, seed 42, DefaultOps, permutation on and the
+// codes format.
+func DefaultParams() Params {
 	ops, _ := ParseOps(DefaultOps)
 	return Params{
 		Keys: 10000, FirstKey: 1, Length: 1000000, ZipfS: 0.99, Seed: 42,
@@ -393,205 +398,4 @@ func Run(p Params, w io.Writer) (Meta, error) {
 		m.EffStride = stride
 	}
 	return m, nil
-}
-
-// metaPath derives the metadata path from the trace path:
-// "dir/trace.json" -> "dir/trace.meta.json".
-func metaPath(out string) string {
-	return strings.TrimSuffix(out, filepath.Ext(out)) + ".meta.json"
-}
-
-// cli holds everything parsed from the command line.
-type cli struct {
-	params      Params
-	out         string // trace path, "-" = stdout
-	meta        string // metadata path, "" = none
-	showVersion bool
-}
-
-// flagError marks an error the flag package has already printed.
-type flagError struct{ error }
-
-func (e flagError) Unwrap() error { return e.error }
-
-// loadConfig reads a JSON file with the same fields as Params into p.
-// Fields missing in the file keep their current value.
-func loadConfig(path string, p *Params) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(p); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
-// parseArgs parses the command line. Precedence: defaults < -config file < flags.
-func parseArgs(args []string, stderr io.Writer) (*cli, error) {
-	fs := flag.NewFlagSet("zipftrace", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	d := defaults()
-
-	var (
-		keys, first, length, seed, stride int64
-		s                                 float64
-		permute                           bool
-		format, opsStr, opsFile, config   string
-		out, meta                         string
-		showVersion                       bool
-	)
-	fs.StringVar(&config, "config", "", "JSON file with parameters (same fields as the .meta.json 'params'); flags override it")
-	fs.Int64Var(&keys, "keys", d.Keys, "number of distinct keys")
-	fs.Int64Var(&first, "first-key", d.FirstKey, "smallest key ID")
-	fs.Int64Var(&length, "length", d.Length, "number of requests in the trace")
-	fs.Float64Var(&s, "s", d.ZipfS, "Zipf exponent (>= 0, 0 = uniform)")
-	fs.Int64Var(&seed, "seed", d.Seed, "random seed")
-	fs.StringVar(&opsStr, "ops", DefaultOps, "operations with weights: name=weight,name=weight,... (weights are normalised)")
-	fs.StringVar(&opsFile, "ops-file", "", "read operations from a file, one name=weight per line ('#' starts a comment)")
-	fs.BoolVar(&permute, "permute", d.Permute, "scatter hot keys with a seeded random permutation")
-	fs.StringVar(&format, "format", d.Format, "output format: codes | json | csv")
-	fs.Int64Var(&stride, "stride", d.Stride, "codes format: code = key*stride + opIndex (0 = number of ops)")
-	fs.StringVar(&out, "out", "zipftrace.json", "output trace file ('-' = stdout)")
-	fs.StringVar(&meta, "meta", "", "metadata file (default: <out without extension>.meta.json; none when -out is '-')")
-	fs.BoolVar(&showVersion, "version", false, "print version and exit")
-	fs.Usage = func() {
-		fmt.Fprintln(stderr, "zipftrace - deterministic Zipf request traces for load tests")
-		fmt.Fprintln(stderr, "\nUsage: zipftrace [flags]\n\nFlags:")
-		fs.PrintDefaults()
-	}
-	if err := fs.Parse(args); err != nil {
-		return nil, flagError{err}
-	}
-	if fs.NArg() > 0 {
-		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	}
-
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-
-	p := d
-	if config != "" {
-		if err := loadConfig(config, &p); err != nil {
-			return nil, err
-		}
-	}
-	if set["keys"] {
-		p.Keys = keys
-	}
-	if set["first-key"] {
-		p.FirstKey = first
-	}
-	if set["length"] {
-		p.Length = length
-	}
-	if set["s"] {
-		p.ZipfS = s
-	}
-	if set["seed"] {
-		p.Seed = seed
-	}
-	if set["permute"] {
-		p.Permute = permute
-	}
-	if set["format"] {
-		p.Format = format
-	}
-	if set["stride"] {
-		p.Stride = stride
-	}
-	if set["ops"] && set["ops-file"] {
-		return nil, fmt.Errorf("-ops and -ops-file cannot be combined")
-	}
-	if set["ops"] {
-		ops, err := ParseOps(opsStr)
-		if err != nil {
-			return nil, err
-		}
-		p.Ops = ops
-	}
-	if set["ops-file"] {
-		ops, err := ParseOpsFile(opsFile)
-		if err != nil {
-			return nil, err
-		}
-		p.Ops = ops
-	}
-
-	c := &cli{params: p, out: out, meta: meta, showVersion: showVersion}
-	if out != "-" && meta == "" {
-		c.meta = metaPath(out)
-	}
-	return c, nil
-}
-
-// execute runs the tool; it is separate from main so it can be tested.
-func execute(args []string, stdout, stderr io.Writer) error {
-	c, err := parseArgs(args, stderr)
-	if err != nil {
-		return err
-	}
-	if c.showVersion {
-		fmt.Fprintf(stdout, "zipftrace %s (generator %d, %s)\n", Version, GeneratorVersion, runtime.Version())
-		return nil
-	}
-	if _, err := c.params.Validate(); err != nil {
-		return err
-	}
-
-	var w io.Writer = stdout
-	var f *os.File
-	if c.out != "-" {
-		if err := os.MkdirAll(filepath.Dir(c.out), 0o755); err != nil {
-			return err
-		}
-		if f, err = os.Create(c.out); err != nil {
-			return err
-		}
-		w = f
-	}
-	meta, err := Run(c.params, w)
-	if f != nil {
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			os.Remove(c.out) // do not leave a partial trace behind
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if c.meta != "" {
-		if err := os.MkdirAll(filepath.Dir(c.meta), 0o755); err != nil {
-			return err
-		}
-		mb, _ := json.MarshalIndent(meta, "", "  ")
-		if err := os.WriteFile(c.meta, append(mb, '\n'), 0o644); err != nil {
-			return err
-		}
-	}
-
-	var parts []string
-	for _, o := range meta.Ops {
-		parts = append(parts, fmt.Sprintf("%s %.1f%%", o.Name, o.ObservedShare*100))
-	}
-	fmt.Fprintf(stderr, "%s: %d requests, %s, top key %.2f%%, sha256 %s\n",
-		c.out, c.params.Length, strings.Join(parts, ", "), meta.Top1KeyShare*100, meta.SHA256[:12])
-	return nil
-}
-
-func main() {
-	err := execute(os.Args[1:], os.Stdout, os.Stderr)
-	if err == nil || errors.Is(err, flag.ErrHelp) {
-		return
-	}
-	var fe flagError
-	if errors.As(err, &fe) {
-		os.Exit(2) // the flag package already printed the message
-	}
-	fmt.Fprintln(os.Stderr, "zipftrace:", err)
-	os.Exit(1)
 }

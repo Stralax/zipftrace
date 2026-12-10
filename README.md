@@ -48,15 +48,36 @@ zipftrace -version
 **Go** (1.21 or newer):
 
 ```bash
-go install github.com/Stralax/zipftrace@latest     # or: go build -o zipftrace .
+go install github.com/Stralax/zipftrace/cmd/zipftrace@latest     # or: go build ./cmd/zipftrace
 ```
 
-**From a checkout** without installing: `go run . -out traces/t.json`.
+**From a checkout** without installing: `go run ./cmd/zipftrace -out traces/t.json`.
+
+**Go library** - use the generator from your own Go code:
+
+```bash
+go get github.com/Stralax/zipftrace
+```
+
+```go
+import "github.com/Stralax/zipftrace"
+
+p := zipftrace.DefaultParams()
+p.Keys = 100000
+p.Length = 5000000
+p.Ops, _ = zipftrace.ParseOps("read=95,write=5")
+
+f, _ := os.Create("trace.json")
+defer f.Close()
+meta, err := zipftrace.Run(p, f) // meta holds the SHA-256 and observed statistics
+```
+
+API reference: [pkg.go.dev/github.com/Stralax/zipftrace](https://pkg.go.dev/github.com/Stralax/zipftrace).
 
 ## Quick start
 
 ```bash
-# Defaults: 10,000 keys, 1,000,000 requests, s=0.99, get/children/update mix.
+# Defaults: 10,000 keys, 1,000,000 requests, s=0.99, get/scan/update mix.
 # Writes zipftrace.json and zipftrace.meta.json to the current directory.
 zipftrace
 
@@ -88,7 +109,7 @@ traces/rw.json: 5000000 requests, read 95.0%, write 5.0%, top key 13.45%, sha256
 | `-length` | `1000000` | number of requests in the trace |
 | `-s` | `0.99` | Zipf exponent, `>= 0` (`0` = uniform) |
 | `-seed` | `42` | random seed |
-| `-ops` | `get=0.665,children=0.285,update=0.05` | operations: `name=weight,name=weight,...` |
+| `-ops` | `get=0.665,scan=0.285,update=0.05` | operations: `name=weight,name=weight,...` |
 | `-ops-file` | | read the operations from a file (cannot be combined with `-ops`) |
 | `-permute` | `true` | scatter hot keys with a seeded random permutation |
 | `-format` | `codes` | output format: `codes`, `json` or `csv` |
@@ -262,7 +283,7 @@ import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
 
 const STRIDE = 3;                            // from .meta.json -> effective_stride
-const OPS = ['get', 'children', 'update'];   // same order as in -ops
+const OPS = ['get', 'scan', 'update'];   // same order as in -ops
 
 const trace = new SharedArray('trace', () => JSON.parse(open('./traces/trace.json')));
 
@@ -446,7 +467,7 @@ metadata also records the Go version for this reason.
 
 If you change the drawing procedure (the order of draws, how the operation is chosen,
 the permutation), the same parameters give a different trace and old results are no
-longer directly comparable. Bump `GeneratorVersion` in `main.go` and regenerate
+longer directly comparable. Bump `GeneratorVersion` in `zipftrace.go` and regenerate
 `results/` with `sh scripts/run_examples.sh`. A test regenerates every committed example from its
 metadata and fails if the SHA-256 changes.
 
@@ -460,7 +481,7 @@ go test -cover ./...          # also report test coverage
 gofmt -l .                    # list files that are not formatted
 
 # Python
-go build -o python/src/zipftrace/bin/zipftrace .      # (zipftrace.exe on Windows)
+go build -o python/src/zipftrace/bin/zipftrace ./cmd/zipftrace   # (zipftrace.exe on Windows)
 pip install -e python[numpy] pytest
 pytest python/tests
 ```
@@ -475,7 +496,8 @@ tamper detection, and operation without numpy.
 Repository layout:
 
 ```
-main.go, main_test.go      the generator and its CLI
+zipftrace.go, *_test.go    the generator (Go library package zipftrace)
+cmd/zipftrace/             the command-line tool
 python/                    Python package (API + bundled executable)
 scripts/                   build_wheels.py, run_examples.sh
 examples/                  inputs: one folder per use case
