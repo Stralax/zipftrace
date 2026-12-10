@@ -2,7 +2,7 @@
 
 This document explains the ideas behind zipftrace: what a trace is, how keys and
 operations are drawn, and why the output is reproducible. For usage see
-[README.md](README.md).
+[README.md](../README.md).
 
 ## 1. What a trace is
 
